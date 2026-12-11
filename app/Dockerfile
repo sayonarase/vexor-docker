@@ -19,6 +19,22 @@ STOPSIGNAL SIGRTMIN+3
 # valkey (Redis-compatible cache) is an optional companion of vexor-api; we add
 # it explicitly to match the production install.
 ARG VEXOR_RELEASE_RPM="https://repo.vexormon.com/vexor-release-latest-el10.rpm"
+
+# --- Fixed IDs for the service accounts that own data on volumes --------------
+# Packages allocate system UIDs/GIDs in install order, so a change in the package
+# set silently renumbers them (in ab7ee0c vexor moved from 995 to 996). Files on
+# an existing volume then belong to the wrong account and VictoriaMetrics,
+# VictoriaLogs and the perfdata collector stop. Creating the accounts first pins
+# the IDs; the packages' "getent || useradd" steps leave them alone.
+RUN groupadd -r -g 995 vexor \
+ && useradd -r -u 996 -g vexor -d /opt/vexor -s /sbin/nologin vexor \
+ && groupadd -r -g 994 valkey \
+ && useradd -r -u 995 -g valkey -d /dev/null -s /sbin/nologin -c "Valkey Database Server" valkey \
+ && groupadd -r -g 993 keycloak \
+ && useradd -r -u 994 -g keycloak -d /opt/keycloak -s /sbin/nologin -c "Keycloak" keycloak \
+ && groupadd -r -g 992 naemon \
+ && useradd -r -u 993 -g naemon -d /var/lib/naemon -s /sbin/nologin -c "Naemon" naemon
+
 RUN dnf -y install "$VEXOR_RELEASE_RPM" \
  && dnf -y install vexor-server valkey sudo curl polkit rsyslog \
  && dnf -y clean all \
@@ -70,6 +86,12 @@ RUN mkdir -p /etc/systemd/system/vexor-api.service.d \
 # --- First-boot bootstrap: runs `vexor-setup` exactly once -------------------
 COPY firstboot.sh /usr/local/sbin/vexor-firstboot.sh
 COPY vexor-firstboot.service /etc/systemd/system/vexor-firstboot.service
+COPY volume-owners.sh /usr/local/sbin/vexor-volume-owners.sh
+COPY vexor-volume-owners.service /etc/systemd/system/vexor-volume-owners.service
+RUN sed -i 's/\r$//' /usr/local/sbin/vexor-volume-owners.sh \
+ && chmod 0755 /usr/local/sbin/vexor-volume-owners.sh \
+ && ln -sf /etc/systemd/system/vexor-volume-owners.service \
+      /etc/systemd/system/multi-user.target.wants/vexor-volume-owners.service
 RUN sed -i 's/\r$//' /usr/local/sbin/vexor-firstboot.sh \
                      /etc/systemd/system/vexor-firstboot.service \
  && chmod 755 /usr/local/sbin/vexor-firstboot.sh \

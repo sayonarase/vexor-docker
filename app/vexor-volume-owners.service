@@ -1,0 +1,14 @@
+[Unit]
+Description=Vexor: repair data ownership on persistent volumes
+DefaultDependencies=no
+After=local-fs.target
+Before=vexor-victoriametrics.service vexor-victorialogs.service vexor-perfdata-collector.service vexor-api.service vexor-firstboot.service naemon.service
+Before=multi-user.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/vexor-volume-owners.sh
+
+[Install]
+WantedBy=multi-user.target
